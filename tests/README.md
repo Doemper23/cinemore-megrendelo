@@ -2,7 +2,7 @@
 
 Helyi PostgreSQL-en (16+) futnak, az éles Supabase érintése nélkül.
 
-1. Indíts egy üres tesztadatbázist, és töltsd be a Supabase-utánzatot, majd a migrációt:
+1. Indíts egy üres tesztadatbázist, és töltsd be a Supabase-utánzatot, majd a két migrációt sorban:
 
    ```bash
    psql -h <socket> -p 54329 -U postgres -f tests/supabase_stub.sql
@@ -10,6 +10,10 @@ Helyi PostgreSQL-en (16+) futnak, az éles Supabase érintése nélkül.
 
    ```bash
    psql -h <socket> -p 54329 -U postgres -f supabase/migrations/20261210150000_cinemore_orders.sql
+   ```
+
+   ```bash
+   psql -h <socket> -p 54329 -U postgres -f supabase/migrations/20261210200000_cinemore_v2.sql
    ```
 
 2. Indítsd el az RPC-utánzatot (8787-es port) és a statikus kiszolgálót (8080-as port):

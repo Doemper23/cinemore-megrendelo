@@ -39,13 +39,16 @@ async function newPage(browser, opts = {}) {
 }
 
 async function fillOrder(page, o) {
+  if (o.partner != null) { await page.fill('#f-partner', o.partner); await page.dispatchEvent('#f-partner', 'change'); }
   if (o.chip) await page.click(`.chip[data-value="${o.chip}"]`);
   if (o.surface) await page.fill('#f-surface', o.surface);
+  for (const t of o.types || []) await page.check(`#display-type-boxes input[value="${t}"]`);
   await page.fill('#f-campaign', o.campaign);
   if (o.spec != null) await page.fill('#f-spec', o.spec);
   if (o.spot != null) await page.fill('#f-spot', String(o.spot));
-  await page.fill('#f-start', o.start);
-  await page.fill('#f-end', o.end);
+  await page.selectOption('#f-start', o.start);
+  await page.selectOption('#f-end', o.end);
+  if (o.fixed != null) await page.fill('#f-fixed', String(o.fixed));
 }
 
 async function confirmOk(page) {
@@ -54,7 +57,7 @@ async function confirmOk(page) {
 }
 
 (async () => {
-  sql("truncate public.cm_orders; update public.cm_counters set value=0; update public.app_gates set pw_hash=null, version=1, failed_count=0, window_start=null, locked_until=null where app='cinemore';");
+  sql("truncate public.cm_orders; update public.cm_counters set value=0; delete from public.cm_partners where source='order'; update public.cm_partners set use_count=0, last_used_at=null; update public.cm_price_items set price=null, unit='week'; update public.app_gates set pw_hash=null, version=1, failed_count=0, window_start=null, locked_until=null where app='cinemore';");
   const browser = await chromium.launch();
 
   console.log('1) Betöltés, üres állapot');
@@ -66,11 +69,20 @@ async function confirmOk(page) {
   check(await page.isDisabled('#btn-docx'), 'Word gomb tiltva mentés előtt');
   await page.screenshot({ path: path.join(OUT, '01-ures.png') });
 
-  console.log('2) Validáció üres mentésnél');
-  await page.fill('#f-campaign', '');
+  console.log('2) Validáció üres mentésnél, mezők');
   await page.click('#btn-save');
-  check((await page.textContent('#form-error')).includes('felületet'), 'hibaüzenet üres mentésre: ' + (await page.textContent('#form-error')));
+  check((await page.textContent('#form-error')).includes('partnert'), 'hibaüzenet üres mentésre: ' + (await page.textContent('#form-error')));
   check(sql('select count(*) from public.cm_orders') === '0', 'nincs mentés validációs hibánál');
+  check(!(await page.$('#f-user')), 'nincs „Kitöltő neve” mező');
+  check(await page.$eval('#f-weeks', (e) => e.tagName) === 'OUTPUT', 'a hét nem beviteli mező');
+  const starts = await page.$$eval('#f-start option', (os) => os.map((o) => o.value).filter(Boolean));
+  check(starts.length > 50 && starts.every((d) => new Date(d + 'T00:00:00Z').getUTCDay() === 4), `kezdőnap csak csütörtök (${starts.length} opció)`);
+  check(await page.isDisabled('#f-end'), 'vége tiltva, amíg nincs kezdet');
+  await page.selectOption('#f-start', '2027-01-07');
+  const ends = await page.$$eval('#f-end option', (os) => os.map((o) => o.value).filter(Boolean));
+  check(ends.length === 104 && ends.every((d) => new Date(d + 'T00:00:00Z').getUTCDay() === 3) && ends[0] === '2027-01-13', 'vége csak szerda, első: ' + ends[0]);
+  const partnerOpts = await page.$$eval('#partner-list option', (os) => os.map((o) => o.value));
+  check(partnerOpts.join(',') === 'ERSTE,K&H,ONE', 'partnerlista az Etelkából: ' + partnerOpts.join(','));
 
   console.log('3) Kezdő sorszám: utolsó kiadott = 14');
   await page.fill('#setup-last', '14');
@@ -79,11 +91,17 @@ async function confirmOk(page) {
   await page.waitForFunction(() => document.querySelector('#id-code').textContent.trim() === 'CINE015');
   check(true, 'következő azonosító CINE015');
 
-  console.log('4) Kitöltés + előnézet');
-  await fillOrder(page, { chip: 'Onscreen', campaign: 'ERSTE zsebpénz', spec: 'Mindenhol, kivéve KIDS', spot: 30, start: '2027-01-07', end: '2027-01-20' });
-  check((await page.inputValue('#f-weeks')) === '2', 'hetek automatikusan: 2');
-  check((await page.textContent('#sheet-scale table')).includes('2027.01.07 - 2027.01.20 (2 hét)'), 'előnézetben az időszak');
-  check((await page.textContent('#sheet-scale table')).includes('30 mp'), 'előnézetben a szpot');
+  console.log('4) Onscreen kitöltés + árszabály');
+  await fillOrder(page, { partner: 'erste', chip: 'Onscreen', campaign: 'zsebpénz', spec: 'Mindenhol, kivéve KIDS', start: '2027-01-07', end: '2027-01-20' });
+  check((await page.inputValue('#f-partner')) === 'ERSTE', 'partner nyilvántartott írásmódra: ERSTE');
+  await page.click('#btn-save');
+  check((await page.textContent('#form-error')).includes('szpot'), 'Onscreen szpot kötelező');
+  await page.fill('#f-spot', '30');
+  check((await page.textContent('#f-weeks')).trim() === '2 hét', 'hetek automatikusan: 2 hét');
+  const price = await page.inputValue('#f-price');
+  check(price.startsWith('6 Ft / kontaktus (0,2 Ft / kontaktus / mp × 30 mp)') && price.includes('4. sz. melléklet 4. pont'), 'Onscreen díj (2027): ' + price);
+  const tbl = await page.textContent('#sheet-scale table');
+  check(tbl.includes('2027.01.07 - 2027.01.20 (2 hét)') && tbl.includes('ERSTE zsebpénz') && tbl.includes('30 mp'), 'előnézet: időszak, kampány partnerrel, szpot');
   await page.screenshot({ path: path.join(OUT, '02-kitoltve.png') });
 
   console.log('5) Mentés');
@@ -92,8 +110,10 @@ async function confirmOk(page) {
   await page.waitForSelector('#id-box.is-saved');
   check((await page.textContent('#id-code')).trim() === 'CINE015', 'mentett azonosító CINE015');
   check(!(await page.isDisabled('#btn-docx')), 'Word gomb engedélyezve mentés után');
-  check(sql("select order_code||'|'||campaign_name||'|'||period_weeks from public.cm_orders") === 'CINE015|ERSTE zsebpénz|2', 'DB-ben a sor');
+  check(sql("select order_code||'|'||partner||'|'||campaign_name||'|'||period_weeks from public.cm_orders") === 'CINE015|ERSTE|zsebpénz|2', 'DB-ben a sor');
+  check(sql("select use_count from public.cm_partners where name='ERSTE'") === '1', 'partner használata rögzítve');
   check(!(await page.isVisible('#setup-box')), 'kezdő sorszám doboz eltűnt');
+  check(!(await page.textContent('#price-hint')).includes('Kézzel'), 'mentett lapon az ár nem „kézi”');
   await page.screenshot({ path: path.join(OUT, '03-mentve.png') });
 
   console.log('6) Word letöltés');
@@ -102,7 +122,7 @@ async function confirmOk(page) {
   await dl.saveAs(docx);
   check(dl.suggestedFilename() === 'cine015_megrendelo.docx', 'fájlnév: ' + dl.suggestedFilename());
   const docXml = execSync(`unzip -p "${docx}" word/document.xml`).toString();
-  for (const s of ['CINE015', 'ERSTE zsebpénz', 'Mindenhol, kivéve KIDS', '30 mp', '2027.01.07 - 2027.01.20 (2 hét)', 'Dátum: ']) {
+  for (const s of ['CINE015', 'ERSTE zsebpénz', 'Onscreen', 'Mindenhol, kivéve KIDS', '30 mp', '2027.01.07 - 2027.01.20 (2 hét)', '6 Ft / kontaktus', 'Dátum: ']) {
     check(docXml.includes(s), 'docx tartalmaz: ' + s);
   }
   check(!/\{\{[A-Z_]+\}\}/.test(docXml), 'docx-ben nem maradt token');
@@ -111,32 +131,51 @@ async function confirmOk(page) {
   console.log('7) Szerkesztés: dirty állapotban letiltott letöltés, majd mentés');
   await page.fill('#f-spot', '20');
   check(await page.isDisabled('#btn-docx'), 'Word tiltva nem mentett módosításnál');
+  check((await page.inputValue('#f-price')).startsWith('4 Ft / kontaktus'), 'ár követi a szpothosszt');
   await page.click('#btn-save');
   await page.waitForFunction(() => !document.querySelector('#btn-docx').disabled);
   check(sql('select spot_length_sec from public.cm_orders where order_no=15') === '20', 'módosítás mentve, azonosító változatlan');
 
-  console.log('8) XSS-próba és második lap');
+  console.log('8) Display: típus kötelező, fix árlista, XSS');
   await page.click('#btn-new');
   check((await page.textContent('#id-code')).trim() === 'CINE016', 'új lapnál CINE016');
-  await fillOrder(page, { surface: 'Display', campaign: '<img src=x onerror="window.__xss=1">', start: '2027-02-04', end: '2027-02-14' });
-  check((await page.inputValue('#f-weeks')) === '2', '11 nap -> 2 hét (felfelé kerekítve)');
+  await fillOrder(page, { partner: 'Kabiri', chip: 'Display', campaign: '<img src=x onerror="window.__xss=1">', start: '2027-02-04', end: '2027-02-17' });
+  check(await page.isVisible('#display-types'), 'Display-típus pipák látszanak');
+  await page.click('#btn-save');
+  check((await page.textContent('#form-error')).includes('legalább egy típust'), 'Display típus kötelező');
+  await page.check('#display-type-boxes input[value="TV"]');
+  await page.check('#display-type-boxes input[value="LED"]');
+  check((await page.textContent('#fixed-hint')).includes('nincs megadva: TV, LED'), 'üres árlista jelzése');
+  await page.click('#btn-prices');
+  await page.fill('#price-display_tv', '300000');
+  await page.fill('#price-display_led', '200000');
+  await page.screenshot({ path: path.join(OUT, '04-fix-arak.png') });
+  await page.click('#prices-save');
+  await page.waitForSelector('#prices-dialog:not([open])', { state: 'attached' });
+  await page.waitForFunction(() => document.querySelector('#f-fixed').value !== '');
+  check((await page.inputValue('#f-fixed')) === '1000000', 'fix ár az árlistából: 2 hét × 500 000');
+  check((await page.inputValue('#f-price')) === '1 000 000 Ft (fix ár)', 'ár szövege: ' + (await page.inputValue('#f-price')));
+  check((await page.textContent('#sheet-scale table')).includes('Display (TV, LED)'), 'előnézet: Display (TV, LED)');
+  await page.screenshot({ path: path.join(OUT, '05-display.png') });
   await page.click('#btn-save');
   await confirmOk(page);
   await page.waitForSelector('#id-box.is-saved');
   check(!(await page.evaluate(() => window.__xss)), 'XSS nem fut le');
+  check(sql("select array_to_string(display_types, ',')||'|'||fixed_price from public.cm_orders where order_no=16") === 'TV,LED|1000000', 'DB: típusok és fix ár');
+  check((await page.$$eval('#partner-list option', (os) => os.map((o) => o.value))).includes('Kabiri'), 'új partner a legördülőben');
   const [dl2] = await Promise.all([page.waitForEvent('download'), page.click('#btn-docx')]);
   const docx2 = path.join(OUT, dl2.suggestedFilename());
   await dl2.saveAs(docx2);
   const x2 = execSync(`unzip -p "${docx2}" word/document.xml`).toString();
-  check(x2.includes('&lt;img src=x onerror=&quot;window.__xss=1&quot;&gt;'), 'docx-ben escape-elt szöveg');
-  check(x2.includes('–'), 'üres specifikáció/szpot helyén „–”');
+  check(x2.includes('Kabiri &lt;img src=x onerror=&quot;window.__xss=1&quot;&gt;'), 'docx-ben escape-elt szöveg');
+  check(x2.includes('Display (TV, LED)') && x2.includes('1 000 000 Ft (fix ár)'), 'docx: felület és fix ár');
 
   console.log('9) Párhuzamos mentés két böngészőből');
   const pA = await newPage(browser), pB = await newPage(browser);
   for (const p of [pA, pB]) { await p.goto(BASE); await p.waitForSelector('#app:not([hidden])'); }
   check((await pA.textContent('#id-code')).trim() === 'CINE017' && (await pB.textContent('#id-code')).trim() === 'CINE017', 'mindkét böngésző CINE017-et lát');
-  await fillOrder(pA, { chip: 'Display', campaign: 'A kampány', start: '2027-03-04', end: '2027-03-10' });
-  await fillOrder(pB, { chip: 'Autókihelyezés', campaign: 'B kampány', start: '2027-03-04', end: '2027-03-10' });
+  await fillOrder(pA, { partner: 'ONE', chip: 'Display', types: ['Projektor'], campaign: 'A kampány', start: '2027-03-04', end: '2027-03-10', fixed: 150000 });
+  await fillOrder(pB, { partner: 'Suzuki', chip: 'Autókihelyezés', campaign: 'B kampány', start: '2027-03-04', end: '2027-03-10', fixed: 800000 });
   await pA.click('#btn-save'); await pB.click('#btn-save');
   await Promise.all([confirmOk(pA), confirmOk(pB)]);
   await Promise.all([pA.waitForSelector('#id-box.is-saved'), pB.waitForSelector('#id-box.is-saved')]);
@@ -151,16 +190,18 @@ async function confirmOk(page) {
   await page.waitForFunction(() => document.querySelectorAll('#orders-body tr').length === 4);
   check(true, '4 sor a listában');
   await page.fill('#list-search', 'ERSTE');
-  check((await page.$$('#orders-body tr')).length === 1, 'keresés szűr');
+  check((await page.$$('#orders-body tr')).length === 1, 'keresés partnerre szűr');
   await page.fill('#list-search', '');
-  await page.screenshot({ path: path.join(OUT, '04-lista.png') });
+  await page.screenshot({ path: path.join(OUT, '06-lista.png') });
   const [csv] = await Promise.all([page.waitForEvent('download'), page.click('#btn-csv')]);
   const csvPath = path.join(OUT, csv.suggestedFilename()); await csv.saveAs(csvPath);
   const csvText = fs.readFileSync(csvPath, 'utf8');
   check(csvText.startsWith('﻿Azonosító;'), 'CSV BOM + fejléc');
-  check(csvText.includes('CINE015;Aktív;Onscreen;ERSTE zsebpénz'), 'CSV sor tartalma');
+  check(csvText.includes('CINE015;Aktív;ERSTE;Onscreen;;zsebpénz;ERSTE zsebpénz'), 'CSV sor tartalma');
+  check(csvText.includes('CINE016;Aktív;Kabiri;Display;TV, LED'), 'CSV: Display-típus');
   await page.click('#orders-body tr:last-child');
   check((await page.textContent('#id-code')).trim() === 'CINE015', 'sor megnyitása: CINE015');
+  check((await page.inputValue('#f-start')) === '2027-01-07' && (await page.inputValue('#f-end')) === '2027-01-20', 'megnyitáskor a dátumok visszatöltve');
   await page.click('#btn-cancel-order');
   await page.fill('#cancel-reason', 'Ügyfél visszamondta');
   await page.click('#cancel-dialog button[value=ok]');
@@ -168,7 +209,7 @@ async function confirmOk(page) {
   check(await page.isVisible('.sheet .stamp'), 'SZTORNÓ bélyegző az előnézeten');
   check(await page.isDisabled('#f-campaign') && await page.isHidden('#btn-save'), 'sztornózott lap nem szerkeszthető');
   check(sql("select status from public.cm_orders where order_no=15") === 'cancelled', 'DB: cancelled');
-  await page.screenshot({ path: path.join(OUT, '05-sztorno.png') });
+  await page.screenshot({ path: path.join(OUT, '07-sztorno.png') });
   await page.click('#btn-restore-order');
   await confirmOk(page);
   await page.waitForSelector('#id-box.is-saved');
@@ -194,7 +235,7 @@ async function confirmOk(page) {
   await pL.waitForFunction(() => document.querySelector('#login-err').textContent.length > 0);
   check((await pL.textContent('#login-err')).includes('Hibás jelszó'), 'rossz jelszó üzenet');
   check(sql("select failed_count from public.app_gates where app='cinemore'") === '1', 'hibás próbálkozás számolva');
-  await pL.screenshot({ path: path.join(OUT, '06-belepes.png') });
+  await pL.screenshot({ path: path.join(OUT, '09-belepes.png') });
   await pL.fill('#login-pw', 'titkos123');
   await pL.click('#login-form button[type=submit]');
   await pL.waitForSelector('#app:not([hidden])');
@@ -212,7 +253,7 @@ async function confirmOk(page) {
   sql("update public.app_gates set pw_hash = null where app='cinemore';");
   await pM.goto(BASE);
   await pM.waitForSelector('#app:not([hidden])');
-  await pM.screenshot({ path: path.join(OUT, '07-mobil.png'), fullPage: true });
+  await pM.screenshot({ path: path.join(OUT, '08-mobil.png'), fullPage: true });
 
   console.log('14) Gaplessség a végén');
   check(sql("select string_agg(order_code, ',' order by order_no) from public.cm_orders") === 'CINE015,CINE016,CINE017,CINE018', 'azonosítók: ' + sql("select string_agg(order_code, ',' order by order_no) from public.cm_orders"));

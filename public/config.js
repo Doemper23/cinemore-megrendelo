@@ -6,8 +6,12 @@ window.CM_CONFIG = {
   supabaseKey: 'sb_publishable_K60mdX2e28vrwhjC7bgtDA_Dfn7NrY2',
   gateApp: 'cinemore',
 
-  // Felület/típus gyorsválasztói (szabad szöveg is megadható)
+  // Felület/típus gyorsválasztói (szabad szöveg is megadható).
+  // Onscreen: díj a keretszerződés szerint (Ft / kontaktus / mp, az Etelka et_terms táblájából).
+  // Display, Autókihelyezés: fix ár (nettó Ft), az app „Fix árak” listájából előtöltve.
   surfaces: ['Onscreen', 'Autókihelyezés', 'Display'],
+  displayTypes: ['TV', 'LED', 'Projektor'],
+  // Ár egyéb felületnél, és Onscreennél, ha az adott évre nincs díj az Etelkában
   defaultPrice: 'keretszerződés szerinti elszámolás',
 
   // A lapon szereplő felek. FIGYELEM: a Word-sablonban (sablon/…eredeti.docx)

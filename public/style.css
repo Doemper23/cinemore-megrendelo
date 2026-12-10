@@ -63,7 +63,7 @@ body {
   outline: 2px solid var(--focus); outline-offset: 2px;
 }
 
-input, select {
+input, select, textarea {
   width: 100%;
   height: 38px;
   padding: 0 11px;
@@ -73,11 +73,15 @@ input, select {
   border: 1px solid var(--line-2);
   border-radius: 8px;
 }
-input:focus, select:focus { border-color: var(--focus); outline: none; box-shadow: 0 0 0 3px rgba(47, 111, 115, .15); }
-input::placeholder { color: #a2a9a7; }
-input[aria-invalid="true"] { border-color: var(--danger); box-shadow: 0 0 0 3px rgba(180, 35, 24, .12); }
-input:disabled, input[readonly] { background: #f5f6f4; color: var(--ink-2); }
+textarea { height: auto; min-height: 58px; padding: 8px 11px; line-height: 1.4; resize: vertical; }
+input:focus, select:focus, textarea:focus { border-color: var(--focus); outline: none; box-shadow: 0 0 0 3px rgba(47, 111, 115, .15); }
+input::placeholder, textarea::placeholder { color: #a2a9a7; }
+input[aria-invalid="true"], select[aria-invalid="true"], textarea[aria-invalid="true"] { border-color: var(--danger); box-shadow: 0 0 0 3px rgba(180, 35, 24, .12); }
+input:disabled, input[readonly], select:disabled, textarea:disabled { background: #f5f6f4; color: var(--ink-2); }
 input[type="checkbox"] { width: auto; height: auto; }
+.link-btn { appearance: none; border: 0; background: none; padding: 0; font: inherit; color: var(--focus); text-decoration: underline; cursor: pointer; }
+.link-btn:hover { color: var(--ink); }
+.link-btn:disabled { color: var(--muted); cursor: default; }
 
 /* ---------- Betöltés / belépés ---------- */
 .boot { min-height: 100vh; display: grid; place-items: center; padding: 24px; }
@@ -143,7 +147,6 @@ input[type="checkbox"] { width: auto; height: auto; }
 .field { display: grid; gap: 6px; }
 .field > label, .field > .label { font-weight: 600; font-size: 13px; }
 .field-short input { max-width: 200px; }
-.field-internal { padding-top: 14px; border-top: 1px solid var(--line); }
 .req { color: var(--danger); }
 .hint { margin: 0; font-size: 12px; color: var(--muted); }
 .input-suffix { position: relative; max-width: 200px; }
@@ -161,9 +164,21 @@ input[type="checkbox"] { width: auto; height: auto; }
 .chip.is-on { background: var(--ink); border-color: var(--ink); color: #fff; }
 .chip:disabled { cursor: default; opacity: .6; }
 
-.period { display: grid; grid-template-columns: 1fr 1fr 84px; gap: 8px; }
-.period .sub { display: grid; gap: 4px; font-size: 12px; color: var(--muted); }
+.period { display: grid; grid-template-columns: 1fr 1fr 76px; gap: 8px; }
+.period .sub { display: grid; gap: 4px; font-size: 12px; color: var(--muted); align-content: start; }
 .period .sub span { font-weight: 600; }
+/* A hetek száma számolt érték: szövegként jelenik meg, nem beviteli mezőként */
+.weeks-out { display: flex; align-items: center; height: 38px; font-size: 15px; font-weight: 700; color: var(--ink); font-variant-numeric: tabular-nums; }
+
+.display-types { margin-top: 4px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: #fafbf9; display: grid; gap: 8px; }
+.display-types[aria-invalid="true"] { border-color: var(--danger); box-shadow: 0 0 0 3px rgba(180, 35, 24, .12); }
+.sub-label { font-size: 12.5px; font-weight: 600; }
+.check-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.check-pill { display: inline-flex; align-items: center; gap: 7px; padding: 6px 12px; border: 1px solid var(--line-2); border-radius: 8px; background: #fff; font-weight: 600; font-size: 13px; cursor: pointer; user-select: none; }
+.check-pill:has(input:checked) { border-color: var(--ink); background: #eef1ef; }
+.check-pill input { width: 16px; height: 16px; margin: 0; accent-color: var(--ink); }
+.fixed-row { display: flex; align-items: center; gap: 8px; }
+.fixed-row .input-suffix { flex: 1; max-width: 240px; }
 
 .form-error { margin: 14px 0 0; color: var(--danger); font-size: 13px; font-weight: 600; min-height: 0; }
 .form-error:empty { display: none; }
@@ -236,6 +251,7 @@ table.orders tr.is-cancelled td { color: var(--muted); }
 table.orders tr.is-cancelled .code { text-decoration: line-through; }
 table.orders .code { font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
 table.orders .nowrap { white-space: nowrap; }
+table.orders .price-cell { white-space: nowrap; font-variant-numeric: tabular-nums; }
 table.orders .col-actions { width: 1%; }
 table.orders .row-actions { display: flex; gap: 6px; justify-content: flex-end; }
 .status { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 700; }
@@ -251,6 +267,14 @@ table.orders .row-actions { display: flex; gap: 6px; justify-content: flex-end; 
 .dialog p { margin: 0; color: var(--ink-2); }
 .dialog label { font-weight: 600; font-size: 13px; }
 .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
+.dialog-wide { width: min(600px, calc(100vw - 32px)); }
+.price-grid { display: grid; grid-template-columns: 1fr 160px 150px; gap: 8px 10px; align-items: center; margin-top: 4px; }
+.price-grid .th { font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+.price-grid label { font-weight: 600; }
+.partner-list { list-style: none; margin: 4px 0 0; padding: 0; max-height: 50vh; overflow: auto; border-top: 1px solid var(--line); }
+.partner-list li { display: flex; align-items: center; gap: 10px; padding: 7px 2px; border-bottom: 1px solid #eceeec; }
+.partner-list .pname { font-weight: 600; flex: 1; }
+.partner-list .muted { font-size: 12px; }
 
 .toasts { position: fixed; right: 20px; bottom: 20px; z-index: 50; display: grid; gap: 8px; }
 .toast { background: var(--ink); color: #fff; padding: 11px 14px; border-radius: 10px; box-shadow: 0 8px 24px rgba(0, 0, 0, .2); font-size: 13.5px; max-width: 380px; animation: toast-in .18s ease-out; }
@@ -271,8 +295,11 @@ table.orders .row-actions { display: flex; gap: 6px; justify-content: flex-end; 
   .brand-title { display: none; }
   .view { padding: 12px; }
   .form-panel { padding: 16px; }
-  .period { grid-template-columns: 1fr 1fr; }
-  .period .sub-weeks { grid-column: span 2; max-width: 120px; }
+  .period { grid-template-columns: 1fr; }
+  .weeks-out { height: auto; }
+  .price-grid { grid-template-columns: 1fr 1fr; }
+  .price-grid .th { display: none; }
+  .price-grid label { grid-column: span 2; }
   .id-box { flex-direction: column; align-items: flex-start; }
   .id-note { text-align: left; }
   .preview-toolbar { flex-wrap: wrap; }

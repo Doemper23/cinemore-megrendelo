@@ -11,6 +11,10 @@ Elérés: https://cinemore.domapp.link (Netlify: https://cinemore-megrendelo.net
 - **Letöltés:** Word (`.docx`, az eredeti sablon kitöltve) és Nyomtatás / PDF.
 - **Mentett megrendelések:** keresés, állapotszűrő, CSV-export (Excelhez), megnyitás, javítás.
 - **Sztornó törlés helyett.** Mentett lapot nem lehet törölni. A hibás lapot sztornózni lehet: a sorszáma megmarad, a lap „SZTORNÓ” jelölést kap, és vissza is állítható.
+- **Partnerlista.** A partner (hirdető) kötelező. A korábban használt partnerek legördülőből választhatók, a lista az Etelka hirdetőivel indul. A „Partnerlista” gombbal elírt nevek törölhetők. A lapon a kampány neve elé kerül a partner (pl. „ERSTE zsebpénz”).
+- **Display-típus.** Display felületnél legalább egy típust kötelező bejelölni: TV, LED vagy Projektor.
+- **Időszak csütörtöktől szerdáig.** A kezdet csak csütörtök, a vége csak szerda lehet. A hetek száma automatikus, és nem szerkeszthető. A szerver is ellenőrzi és számolja.
+- **Árazás.** Onscreen esetén az ár mezőbe automatikusan bekerül a keretszerződés díjszabálya az Etelka `et_terms` táblájából (0,2 Ft / kontaktus / mp, a szpot hosszával szorozva). Display és Autókihelyezés esetén a fix ár a „Fix árak…” árlistából számolódik (Ft / hét vagy Ft / kampány). Az árlistát egyszer ki kell tölteni, mert a fix árak nem szerepelnek az Etelka-adatokban. Az ár mindkét esetben kézzel felülírható.
 - **Kezdő sorszám.** Ha korábban már kézzel adtatok ki azonosítókat, az első mentés előtt megadható az utolsó kiadott szám. Onnan folytatódik a számozás.
 
 ## Hogyan garantált az egyediség és a folyamatosság

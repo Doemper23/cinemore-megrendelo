@@ -9,7 +9,8 @@
   const CFG = window.CM_CONFIG;
   const LS_PW = 'cm.pw';
   const LS_PWV = 'cm.pwv';
-  const LS_USER = 'cm.user';
+  const DISPLAY_TYPES = CFG.displayTypes || ['TV', 'LED', 'Projektor'];
+  const PRICE_KEY = { TV: 'display_tv', LED: 'display_led', Projektor: 'display_projektor' };
 
   const PLACEHOLDERS = {
     surface: 'Onscreen/Autókihelyezés/Display/stb',
@@ -25,7 +26,8 @@
     info: null,        // cm_info eredménye
     orders: [],
     current: null,     // a megnyitott, mentett megrendelés (null = új lap)
-    weeksManual: false,
+    priceManual: false, // a „Nettónettó ár” szövegét kézzel írták át
+    fixedManual: false, // a fix árat kézzel adták meg (nem az árlistából)
     busy: false,
   };
 
@@ -76,6 +78,18 @@
     return Math.round((db - da) / 86400000) + 1;
   }
   const isISODate = (s) => /^\d{4}-\d{2}-\d{2}$/.test(s || '');
+  function isoToUTC(iso) { return Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10)); }
+  function utcToISO(t) { return new Date(t).toISOString().slice(0, 10); }
+  function addDays(iso, n) { return utcToISO(isoToUTC(iso) + n * 86400000); }
+  function isoDow(iso) { const d = new Date(isoToUTC(iso)).getUTCDay(); return d === 0 ? 7 : d; } // hétfő = 1
+  function weeksOf(start, end) {
+    if (!isISODate(start) || !isISODate(end) || end < start) return null;
+    const days = daysBetween(start, end);
+    return days % 7 === 0 ? days / 7 : null;
+  }
+  // Számformázás a lapra: 1 500 000 és 0,2
+  function fmtInt(n) { return String(Math.round(Number(n))).replace(/\B(?=(\d{3})+(?!\d))/g, ' '); }
+  function fmtDec(n) { return String(Math.round(Number(n) * 10000) / 10000).replace('.', ','); }
 
   function periodText(o) {
     if (!o.period_start || !o.period_end) return '';
@@ -85,6 +99,25 @@
   }
   function spotText(o) {
     return o.spot_length_sec ? `${o.spot_length_sec} mp` : '–';
+  }
+  function surfaceKind(surface) {
+    const v = String(surface || '').trim().toLowerCase();
+    if (v === 'onscreen') return 'onscreen';
+    if (v === 'display') return 'display';
+    if (v === 'autókihelyezés') return 'auto';
+    return 'other';
+  }
+  // Felület a lapon: „Display (TV, LED)”
+  function surfaceLabel(o) {
+    const types = Array.isArray(o.display_types) ? o.display_types : [];
+    return surfaceKind(o.surface) === 'display' && types.length ? `${o.surface} (${types.join(', ')})` : (o.surface || '');
+  }
+  // Kampány neve a lapon: „ERSTE zsebpénz” (a partner neve elé kerül, ha a kampánynév nem azzal kezdődik)
+  function campaignLabel(o) {
+    const c = o.campaign_name || '', p = o.partner || '';
+    if (!p) return c;
+    if (!c) return p;
+    return c.toLowerCase().startsWith(p.toLowerCase()) ? c : `${p} ${c}`;
   }
 
   function toast(msg, kind) {
@@ -242,7 +275,8 @@
     state.info = await call('cm_info');
     renderIdBox();
     renderSetup();
-    renderPreview();
+    renderPartnerOptions();
+    if (!$('#app').hidden) onFormChange();
   }
   async function refreshList() {
     const rows = await call('cm_list');
@@ -264,138 +298,407 @@
   // Űrlap
   // ---------------------------------------------------------------------------
   const F = {
+    partner: $('#f-partner'),
     surface: $('#f-surface'),
     campaign_name: $('#f-campaign'),
     campaign_spec: $('#f-spec'),
     spot_length_sec: $('#f-spot'),
     period_start: $('#f-start'),
     period_end: $('#f-end'),
-    period_weeks: $('#f-weeks'),
+    fixed_price: $('#f-fixed'),
     price_text: $('#f-price'),
     order_date: $('#f-date'),
   };
-  const userInput = $('#f-user');
-  userInput.value = localStorage.getItem(LS_USER) || '';
-  userInput.addEventListener('change', () => localStorage.setItem(LS_USER, userInput.value.trim()));
+  const typeBoxes = DISPLAY_TYPES.map((t) => el('input', { type: 'checkbox', value: t, name: 'display_type' }));
+  $('#display-type-boxes').append(...typeBoxes.map((b) => el('label', { class: 'check-pill' }, b, ` ${b.value}`)));
 
   function readForm() {
     const v = (k) => F[k].value.replace(/\s+/g, ' ').trim();
+    const surface = v('surface');
+    const kind = surfaceKind(surface);
+    const start = v('period_start'), end = v('period_end');
     return {
-      surface: v('surface'),
+      partner: v('partner'),
+      surface,
+      display_types: kind === 'display' ? typeBoxes.filter((b) => b.checked).map((b) => b.value) : [],
       campaign_name: v('campaign_name'),
       campaign_spec: v('campaign_spec'),
       spot_length_sec: v('spot_length_sec') ? Number(v('spot_length_sec')) : null,
-      period_start: v('period_start'),
-      period_end: v('period_end'),
-      period_weeks: v('period_weeks') ? Number(v('period_weeks')) : null,
+      period_start: start,
+      period_end: end,
+      period_weeks: weeksOf(start, end),
+      fixed_price: (kind === 'display' || kind === 'auto') && v('fixed_price') !== '' ? Number(v('fixed_price')) : null,
       price_text: v('price_text'),
       order_date: v('order_date'),
     };
   }
 
   function fillForm(o) {
+    F.partner.value = o.partner || '';
     F.surface.value = o.surface || '';
+    const types = Array.isArray(o.display_types) ? o.display_types : [];
+    typeBoxes.forEach((b) => { b.checked = types.includes(b.value); });
     F.campaign_name.value = o.campaign_name || '';
     F.campaign_spec.value = o.campaign_spec || '';
     F.spot_length_sec.value = o.spot_length_sec ?? '';
+    renderStartOptions(o.period_start || '');
     F.period_start.value = o.period_start || '';
+    renderEndOptions(o.period_end || '');
     F.period_end.value = o.period_end || '';
-    F.period_weeks.value = o.period_weeks ?? '';
+    F.fixed_price.value = o.fixed_price ?? '';
     F.price_text.value = o.price_text || '';
     F.order_date.value = o.order_date || '';
-    state.weeksManual = !!(o.period_weeks && o.period_start && o.period_end &&
-      autoWeeks(o.period_start, o.period_end) !== o.period_weeks);
+    // Mentett lapnál: ha a tárolt érték eltér a szabály szerint számolttól, kézi értéknek tekintjük
+    const auto = autoFixed(readForm());
+    state.fixedManual = o.fixed_price != null && auto.value !== o.fixed_price;
+    state.priceManual = !!o.price_text && o.price_text !== autoPrice(readForm());
     clearErrors();
   }
 
   function resetForm() {
     state.current = null;
-    fillForm({ price_text: CFG.defaultPrice, order_date: todayISO() });
-    state.weeksManual = false;
+    fillForm({ order_date: todayISO() });
+    state.priceManual = false;
+    state.fixedManual = false;
     renderAll();
   }
 
-  const COMPARE_KEYS = ['surface', 'campaign_name', 'campaign_spec', 'spot_length_sec', 'period_start',
-    'period_end', 'period_weeks', 'price_text', 'order_date'];
+  const COMPARE_KEYS = ['partner', 'surface', 'display_types', 'campaign_name', 'campaign_spec', 'spot_length_sec',
+    'period_start', 'period_end', 'fixed_price', 'price_text', 'order_date'];
+  const cmpVal = (v) => (Array.isArray(v) ? v.join(',') : String(v ?? ''));
 
   function isDirty() {
     const f = readForm();
     if (!state.current) {
-      return !!(f.surface || f.campaign_name || f.campaign_spec || f.spot_length_sec ||
-        f.period_start || f.period_end);
+      return !!(f.partner || f.surface || f.campaign_name || f.campaign_spec || f.spot_length_sec ||
+        f.period_start || f.period_end || f.fixed_price != null);
     }
-    return COMPARE_KEYS.some((k) => String(f[k] ?? '') !== String(state.current[k] ?? ''));
+    return COMPARE_KEYS.some((k) => cmpVal(f[k]) !== cmpVal(state.current[k]));
   }
 
   window.addEventListener('beforeunload', (e) => {
     if (!$('#app').hidden && isDirty()) { e.preventDefault(); e.returnValue = ''; }
   });
 
-  function autoWeeks(start, end) {
-    if (!isISODate(start) || !isISODate(end) || end < start) return null;
-    return Math.ceil(daysBetween(start, end) / 7);
+  // --- Időszak: csütörtöki kezdés, szerdai befejezés --------------------------
+  const DOW_NAME = ['', 'hétfő', 'kedd', 'szerda', 'csütörtök', 'péntek', 'szombat', 'vasárnap'];
+  function nearestThursday(iso) { // az adott napon vagy utána következő csütörtök
+    return addDays(iso, (4 - isoDow(iso) + 7) % 7);
+  }
+  function renderStartOptions(keep) {
+    const first = addDays(nearestThursday(todayISO()), -7 * 12);
+    const opts = [el('option', { value: '', text: 'Válassz csütörtököt…' })];
+    const values = [];
+    for (let i = 0; i <= 12 + 104; i++) values.push(addDays(first, 7 * i));
+    if (keep && isISODate(keep) && !values.includes(keep)) values.push(keep);
+    values.sort().forEach((d) => opts.push(el('option', { value: d, text: `${fmtDate(d)}. ${DOW_NAME[isoDow(d)]}` })));
+    F.period_start.replaceChildren(...opts);
+  }
+  function renderEndOptions(keep) {
+    const start = F.period_start.value;
+    if (!isISODate(start)) {
+      F.period_end.replaceChildren(el('option', { value: '', text: 'Előbb a kezdőnapot válaszd' }));
+      F.period_end.disabled = true;
+      return;
+    }
+    F.period_end.disabled = false;
+    const opts = [el('option', { value: '', text: 'Válassz szerdát…' })];
+    const values = [];
+    for (let w = 1; w <= 104; w++) values.push(addDays(start, 7 * w - 1));
+    if (keep && isISODate(keep) && !values.includes(keep)) values.push(keep);
+    values.sort().forEach((d) => {
+      const w = weeksOf(start, d);
+      opts.push(el('option', { value: d, text: `${fmtDate(d)}. ` + (w ? `(${w} hét)` : DOW_NAME[isoDow(d)]) }));
+    });
+    F.period_end.replaceChildren(...opts);
+    F.period_end.value = keep && values.includes(keep) ? keep : '';
+  }
+  function onStartChange() {
+    // Ha volt már befejezés, a kampány hossza (hetek) megmarad az új kezdőnaptól.
+    const prev = state.lastPeriod || {};
+    const start = F.period_start.value;
+    let keep = '';
+    const prevWeeks = weeksOf(prev.start || '', prev.end || '');
+    if (isISODate(start) && prevWeeks) keep = addDays(start, 7 * prevWeeks - 1);
+    renderEndOptions(keep);
+  }
+  function updatePeriod() {
+    const s = F.period_start.value, e = F.period_end.value;
+    state.lastPeriod = { start: s, end: e };
+    const out = $('#f-weeks');
+    const hint = $('#period-hint');
+    const w = weeksOf(s, e);
+    out.textContent = w ? `${w} hét` : '–';
+    if (isISODate(s) && isoDow(s) !== 4) hint.textContent = `A kezdőnap (${fmtDate(s)}.) nem csütörtök – válassz csütörtököt.`;
+    else if (isISODate(e) && isoDow(e) !== 3) hint.textContent = `A befejezés (${fmtDate(e)}.) nem szerda – válassz szerdát.`;
+    else if (w) hint.textContent = `${fmtDate(s)}. csütörtök – ${fmtDate(e)}. szerda: ${w * 7} nap, ${w} hét.`;
+    else hint.textContent = 'A kampány csütörtökön indul és szerdán ér véget; a hetek számát automatikusan számolom.';
   }
 
-  function updateWeeks() {
-    const { period_start: s, period_end: e } = readForm();
-    const hint = $('#period-hint');
-    hint.replaceChildren();
-    if (!isISODate(s) || !isISODate(e)) {
-      hint.textContent = 'A hetek számát a dátumokból számolom (felfelé kerekítve); felülírható.';
-      return;
+  // --- Árazás -----------------------------------------------------------------
+  function termFor(year) {
+    const terms = (state.info && Array.isArray(state.info.terms)) ? state.info.terms : [];
+    return terms.find((t) => Number(t.year) === Number(year)) || null;
+  }
+  function pricingYear(f) {
+    const iso = isISODate(f.period_start) ? f.period_start : (isISODate(f.order_date) ? f.order_date : todayISO());
+    return Number(iso.slice(0, 4));
+  }
+  // Onscreen: a keretszerződés díja (Ft / kontaktus / mp) × szpothossz
+  function onscreenRule(f) {
+    const t = termFor(pricingYear(f));
+    if (!t) return null;
+    const rate = Number(t.rate);
+    const base = `${fmtDec(rate)} Ft / kontaktus / mp`;
+    const src = t.source || 'keretszerződés';
+    if (f.spot_length_sec) {
+      return `${fmtDec(rate * f.spot_length_sec)} Ft / kontaktus (${base} × ${f.spot_length_sec} mp), ` +
+        `a mozi által riportált nézőszám alapján – ${src}`;
     }
-    if (e < s) {
-      hint.textContent = 'A vége nem lehet korábbi a kezdeténél.';
-      return;
+    return `${base} × szpothossz (mp), a mozi által riportált nézőszám alapján – ${src}`;
+  }
+  // Fix ár az árlistából: Display típusonként, Autókihelyezés egy tételként; hetente vagy kampányonként
+  function autoFixed(f) {
+    const kind = surfaceKind(f.surface);
+    const keys = kind === 'display' ? f.display_types.map((t) => PRICE_KEY[t]) : (kind === 'auto' ? ['auto'] : []);
+    const res = { value: null, missing: [], parts: [], needWeeks: false };
+    if (!keys.length) return res;
+    const items = (state.info && Array.isArray(state.info.prices)) ? state.info.prices : [];
+    let sum = 0;
+    for (const k of keys) {
+      const it = items.find((i) => i.key === k);
+      const label = it ? it.label.replace(/^Display – /, '') : k;
+      if (!it || it.price == null) { res.missing.push(label); continue; }
+      if (it.unit === 'week') {
+        if (!f.period_weeks) { res.needWeeks = true; continue; }
+        sum += Number(it.price) * f.period_weeks;
+        res.parts.push(`${label} ${fmtInt(it.price)} Ft/hét × ${f.period_weeks} hét`);
+      } else {
+        sum += Number(it.price);
+        res.parts.push(`${label} ${fmtInt(it.price)} Ft/kampány`);
+      }
     }
-    const days = daysBetween(s, e);
-    const auto = Math.ceil(days / 7);
-    if (!state.weeksManual) F.period_weeks.value = auto;
-    if (state.weeksManual && Number(F.period_weeks.value) !== auto) {
-      hint.append(`${days} nap. A hetek számát kézzel adtad meg (számolt érték: ${auto}). `,
-        el('button', { type: 'button', class: 'btn btn-ghost btn-sm', text: 'Vissza az automatikusra', onclick: () => {
-          state.weeksManual = false; updateWeeks(); renderPreview();
-        } }));
-    } else {
-      hint.textContent = `${days} nap → ${auto} hét (automatikus, felülírható).` +
-        (days % 7 ? ' Nem egész hét.' : '');
+    if (!res.missing.length && !res.needWeeks) res.value = sum;
+    return res;
+  }
+  function autoPrice(f) {
+    const kind = surfaceKind(f.surface);
+    if (kind === 'onscreen') return onscreenRule(f) || CFG.defaultPrice;
+    if (kind === 'display' || kind === 'auto') return f.fixed_price != null ? `${fmtInt(f.fixed_price)} Ft (fix ár)` : '';
+    return CFG.defaultPrice;
+  }
+
+  function updatePricing() {
+    const f0 = readForm();
+    const kind = surfaceKind(f0.surface);
+    const fixedOn = kind === 'display' || kind === 'auto';
+    $('#fixed-field').hidden = !fixedOn;
+    $('#display-types').hidden = kind !== 'display';
+    $('#spot-req').hidden = kind !== 'onscreen';
+    $('#spot-hint').textContent = kind === 'onscreen'
+      ? 'Onscreen esetén kötelező: ebből számolódik a díj.'
+      : 'Csak szpotnál. Üresen hagyva „–” kerül a lapra.';
+
+    // Fix ár
+    const fh = $('#fixed-hint');
+    fh.replaceChildren();
+    if (fixedOn) {
+      const a = autoFixed(f0);
+      if (!state.fixedManual && a.value != null) F.fixed_price.value = a.value;
+      if (state.fixedManual && a.value != null && Number(F.fixed_price.value) !== a.value) {
+        fh.append(`Kézzel megadva. Az árlista szerint: ${fmtInt(a.value)} Ft. `,
+          el('button', { type: 'button', class: 'link-btn', text: 'Vissza az árlistára', onclick: () => {
+            state.fixedManual = false; onFormChange();
+          } }));
+      } else if (a.value != null) {
+        fh.textContent = `Árlista szerint: ${a.parts.join(' + ')} = ${fmtInt(a.value)} Ft. Felülírható.`;
+      } else if (kind === 'display' && !f0.display_types.length) {
+        fh.textContent = 'Jelöld be a Display típusát (TV, LED, Projektor).';
+      } else if (a.missing.length) {
+        fh.textContent = `Az árlistában nincs megadva: ${a.missing.join(', ')}. Írd be kézzel, vagy töltsd ki a „Fix árak…” listát.`;
+      } else if (a.needWeeks) {
+        fh.textContent = 'Az ár hetente számolódik: előbb add meg az időszakot.';
+      }
     }
+
+    // Nettónettó ár szövege
+    const f = readForm();
+    const auto = autoPrice(f);
+    if (!state.priceManual) F.price_text.value = auto;
+    // automatikusan kitöltött mezőről a korábbi hibajelzés lekerül
+    if (F.fixed_price.value !== '') F.fixed_price.removeAttribute('aria-invalid');
+    if (F.price_text.value.trim()) F.price_text.removeAttribute('aria-invalid');
+    const ph = $('#price-hint');
+    ph.replaceChildren();
+    if (state.priceManual && F.price_text.value.replace(/\s+/g, ' ').trim() !== auto) {
+      ph.append('Kézzel módosítva. ', el('button', { type: 'button', class: 'link-btn', text: 'Vissza a szabály szerintire',
+        onclick: () => { state.priceManual = false; onFormChange(); } }));
+    } else if (kind === 'onscreen') {
+      const t = termFor(pricingYear(f));
+      if (t) {
+        let msg = `Keretszerződés szerinti díj (${t.source || 'keretszerződés'}${t.note ? '; ' + t.note : ''}), az Etelka adataiból. Felülírható.`;
+        const endT = isISODate(f.period_end) ? termFor(Number(f.period_end.slice(0, 4))) : null;
+        if (endT && Number(endT.rate) !== Number(t.rate)) {
+          msg += ` Figyelem: a kampány átnyúlik ${endT.year}-be, ahol a díj ${fmtDec(endT.rate)} Ft / kontaktus / mp.`;
+        }
+        ph.textContent = msg;
+      } else {
+        ph.textContent = `A(z) ${pricingYear(f)}. évre nincs Onscreen díj az Etelka keretszerződés-adatai között; írd be kézzel.`;
+      }
+    } else if (fixedOn) {
+      ph.textContent = 'A fix árból készül; felülírható.';
+    } else if (f.surface) {
+      ph.textContent = 'Egyéb felület: add meg az árat.';
+    }
+  }
+
+  function updateCampaignHint() {
+    const f = readForm();
+    const h = $('#campaign-hint');
+    h.textContent = f.partner && f.campaign_name
+      ? `A lapon: „${campaignLabel(f)}”.`
+      : 'A lapra a partner nevével együtt kerül (pl. „ERSTE zsebpénz”).';
+  }
+
+  // Minden mezőváltozás ide fut be: időszak, árazás, előnézet.
+  function onFormChange() {
+    updatePeriod();
+    updatePricing();
+    updateCampaignHint();
+    renderChips();
+    renderPreview();
+    renderDownloads();
   }
 
   Object.values(F).forEach((input) => {
-    input.addEventListener('input', () => {
+    const evt = input.tagName === 'SELECT' ? 'change' : 'input';
+    input.addEventListener(evt, () => {
       input.removeAttribute('aria-invalid');
       $('#form-error').textContent = '';
-      if (input === F.period_weeks) state.weeksManual = F.period_weeks.value !== '';
-      if (input === F.period_start || input === F.period_end || input === F.period_weeks) updateWeeks();
-      if (input === F.surface) renderChips();
-      renderPreview();
-      renderDownloads();
+      if (input === F.price_text) state.priceManual = true;
+      if (input === F.fixed_price) { state.fixedManual = F.fixed_price.value !== ''; if (!state.fixedManual) state.priceManual = false; }
+      if (input === F.period_start) onStartChange();
+      onFormChange();
     });
   });
+  typeBoxes.forEach((b) => b.addEventListener('change', () => {
+    $('#display-types').removeAttribute('aria-invalid');
+    $('#form-error').textContent = '';
+    onFormChange();
+  }));
 
   function clearErrors() {
     $('#form-error').textContent = '';
     Object.values(F).forEach((i) => i.removeAttribute('aria-invalid'));
+    $('#display-types').removeAttribute('aria-invalid');
   }
 
   function validate(f) {
     const errors = [];
     const bad = (key, msg) => { F[key].setAttribute('aria-invalid', 'true'); errors.push(msg); };
+    const kind = surfaceKind(f.surface);
+    if (!f.partner) bad('partner', 'Add meg a partnert (hirdetőt).');
     if (!f.surface) bad('surface', 'Add meg a felületet/típust.');
+    if (kind === 'display' && !f.display_types.length) {
+      $('#display-types').setAttribute('aria-invalid', 'true');
+      errors.push('Display esetén jelölj be legalább egy típust: TV, LED vagy Projektor.');
+    }
     if (!f.campaign_name) bad('campaign_name', 'Add meg a kampány nevét.');
     if (f.spot_length_sec != null && !(Number.isInteger(f.spot_length_sec) && f.spot_length_sec >= 1 && f.spot_length_sec <= 600))
       bad('spot_length_sec', 'A szpot hossza 1 és 600 mp közötti egész szám lehet.');
-    if (!isISODate(f.period_start)) bad('period_start', 'Add meg a hirdetési időszak kezdetét.');
-    if (!isISODate(f.period_end)) bad('period_end', 'Add meg a hirdetési időszak végét.');
-    if (isISODate(f.period_start) && isISODate(f.period_end) && f.period_end < f.period_start)
+    else if (kind === 'onscreen' && f.spot_length_sec == null) bad('spot_length_sec', 'Onscreen esetén add meg a szpot hosszát.');
+    if (!isISODate(f.period_start)) bad('period_start', 'Válaszd ki a kampány kezdetét (csütörtök).');
+    else if (isoDow(f.period_start) !== 4) bad('period_start', 'A kampány csak csütörtökön indulhat.');
+    if (!isISODate(f.period_end)) bad('period_end', 'Válaszd ki a kampány végét (szerda).');
+    else if (isoDow(f.period_end) !== 3) bad('period_end', 'A kampány csak szerdán érhet véget.');
+    else if (isISODate(f.period_start) && f.period_end < f.period_start)
       bad('period_end', 'A hirdetési időszak vége nem lehet korábbi a kezdeténél.');
-    if (f.period_weeks != null && !(Number.isInteger(f.period_weeks) && f.period_weeks >= 1 && f.period_weeks <= 104))
-      bad('period_weeks', 'A hetek száma 1 és 104 közötti egész szám lehet.');
+    if ((kind === 'display' || kind === 'auto')) {
+      if (f.fixed_price == null) bad('fixed_price', 'Add meg a fix árat (nettó Ft).');
+      else if (!(Number.isInteger(f.fixed_price) && f.fixed_price >= 0)) bad('fixed_price', 'A fix ár nem negatív egész szám (Ft) lehet.');
+    }
     if (!f.price_text) bad('price_text', 'Add meg a nettónettó árat.');
     if (!isISODate(f.order_date)) bad('order_date', 'Add meg a dátumot.');
     return errors;
   }
+
+  // --- Fix árak párbeszédablak --------------------------------------------------
+  $('#btn-prices').addEventListener('click', () => {
+    const items = (state.info && state.info.prices) || [];
+    const grid = $('#price-grid');
+    grid.replaceChildren(
+      el('span', { class: 'th', text: 'Tétel' }), el('span', { class: 'th', text: 'Nettó ár (Ft)' }), el('span', { class: 'th', text: 'Egység' }),
+      ...items.flatMap((it) => [
+        el('label', { for: `price-${it.key}`, text: it.label }),
+        el('input', { id: `price-${it.key}`, type: 'number', min: '0', step: '1', inputmode: 'numeric', 'data-key': it.key,
+          value: it.price ?? '', placeholder: 'nincs megadva' }),
+        (() => {
+          const sel = el('select', { 'data-unit': it.key, 'aria-label': `${it.label} egysége` },
+            el('option', { value: 'week', text: 'hetente' }), el('option', { value: 'campaign', text: 'kampányonként' }));
+          sel.value = it.unit || 'week';
+          return sel;
+        })(),
+      ]));
+    $('#prices-err').textContent = '';
+    $('#prices-dialog').showModal();
+  });
+  $('#prices-form').addEventListener('submit', async (ev) => {
+    if (!ev.submitter || ev.submitter.value !== 'ok') return; // Mégse
+    ev.preventDefault();
+    const items = $$('#price-grid input[data-key]').map((inp) => ({
+      key: inp.dataset.key,
+      price: inp.value.trim(),
+      unit: $(`#price-grid select[data-unit="${inp.dataset.key}"]`).value,
+    }));
+    const badItem = items.find((i) => i.price !== '' && !/^\d+$/.test(i.price));
+    if (badItem) { $('#prices-err').textContent = 'Az ár nem negatív egész szám (Ft) lehet.'; return; }
+    $('#prices-save').disabled = true;
+    try {
+      const prices = await call('cm_set_prices', { p_items: items });
+      state.info.prices = prices;
+      $('#prices-dialog').close('ok');
+      toast('Fix árak elmentve.', 'ok');
+      onFormChange();
+    } catch (e) {
+      if (!(e instanceof AuthError)) $('#prices-err').textContent = e.message;
+      else $('#prices-dialog').close();
+    } finally {
+      $('#prices-save').disabled = false;
+    }
+  });
+
+  // --- Partnerek ----------------------------------------------------------------
+  function partners() { return (state.info && Array.isArray(state.info.partners)) ? state.info.partners : []; }
+  function renderPartnerOptions() {
+    const list = partners();
+    $('#partner-list').replaceChildren(...list.map((p) => el('option', { value: p.name })));
+    $('#partner-hint').textContent = list.length ? `${list.length} mentett partner a legördülő listában.` : 'Még nincs mentett partner.';
+  }
+  // Ismert partnernél a nyilvántartott írásmódot használjuk (pl. „erste” → „ERSTE”).
+  F.partner.addEventListener('change', () => {
+    const v = F.partner.value.trim().toLowerCase();
+    const hit = partners().find((p) => p.name.toLowerCase() === v);
+    if (hit && hit.name !== F.partner.value) { F.partner.value = hit.name; onFormChange(); }
+  });
+  function renderPartnerManage() {
+    const ul = $('#partner-manage');
+    const list = partners();
+    ul.replaceChildren(...list.map((p) => el('li', null,
+      el('span', { class: 'pname', text: p.name }),
+      el('span', { class: 'muted', text: p.use_count ? `${p.use_count}× használva` : 'még nem használt' }),
+      el('button', { type: 'button', class: 'btn btn-sm btn-danger-ghost', text: 'Törlés', onclick: async () => {
+        try {
+          state.info.partners = await call('cm_partner_delete', { p_name: p.name });
+          renderPartnerOptions();
+          renderPartnerManage();
+        } catch (e) { if (!(e instanceof AuthError)) toast(e.message, 'error'); }
+      } }))));
+    if (!list.length) ul.append(el('li', { class: 'muted', text: 'A lista üres.' }));
+  }
+  $('#btn-partners').addEventListener('click', () => {
+    renderPartnerManage();
+    $('#partners-dialog').showModal();
+  });
 
   // ---------------------------------------------------------------------------
   // Mentés
@@ -422,10 +725,10 @@
       $('#form-error').textContent = errors[0];
       const firstBad = Object.values(F).find((i) => i.getAttribute('aria-invalid') === 'true');
       if (firstBad) firstBad.focus();
+      else if ($('#display-types').getAttribute('aria-invalid') === 'true') typeBoxes[0].focus();
       return;
     }
-    const payload = Object.assign({}, f, { user_name: userInput.value.trim() || null });
-    localStorage.setItem(LS_USER, userInput.value.trim());
+    const payload = f;
 
     if (!state.current) {
       const expected = state.info ? state.info.next_code : '';
@@ -439,7 +742,6 @@
       try {
         const saved = await call('cm_create', { p_data: payload });
         state.current = saved;
-        state.weeksManual = false;
         fillForm(saved);
         const note = expected && saved.order_code !== expected
           ? ` (közben más is mentett, ezért ezt a számot kaptad)` : '';
@@ -472,7 +774,7 @@
     if (isDirty() && !confirm('Van nem mentett módosítás. Elveted?')) return;
     resetForm();
     refreshInfo().catch(() => {});
-    F.surface.focus();
+    F.partner.focus();
   });
 
   // Sztornó / visszaállítás
@@ -499,7 +801,7 @@
     try {
       const saved = await call('cm_set_cancelled', {
         p_order_no: state.current.order_no, p_cancelled: cancelled,
-        p_reason: reason || null, p_user_name: userInput.value.trim() || null,
+        p_reason: reason || null, p_user_name: null,
       });
       state.current = saved;
       fillForm(saved);
@@ -528,7 +830,7 @@
       'Beállítás');
     if (!ok) return;
     try {
-      state.info = await call('cm_set_last_issued', { p_last: n });
+      state.info = Object.assign({}, state.info, await call('cm_set_last_issued', { p_last: n }));
       $('#setup-last').value = '';
       toast(`Kész. A következő azonosító: ${state.info.next_code}`, 'ok');
       renderAll();
@@ -545,10 +847,7 @@
     renderIdBox();
     renderSetup();
     renderMode();
-    renderChips();
-    updateWeeks();
-    renderPreview();
-    renderDownloads();
+    onFormChange();
   }
 
   function renderIdBox() {
@@ -559,10 +858,9 @@
     if (c) {
       $('#id-label').textContent = c.status === 'cancelled' ? 'Sztornózott megrendelés' : 'Mentett megrendelés';
       $('#id-code').textContent = c.order_code;
-      const who = c.created_by ? `, ${c.created_by}` : '';
-      let note = `Mentve: ${fmtDateTime(c.created_at)}${who}`;
+      let note = `Mentve: ${fmtDateTime(c.created_at)}`;
       if (c.updated_at && c.created_at && new Date(c.updated_at) - new Date(c.created_at) > 2000) {
-        note += ` · Módosítva: ${fmtDateTime(c.updated_at)}${c.updated_by ? ', ' + c.updated_by : ''}`;
+        note += ` · Módosítva: ${fmtDateTime(c.updated_at)}`;
       }
       $('#id-note').textContent = note;
     } else {
@@ -583,6 +881,7 @@
     const cancelled = !!c && c.status === 'cancelled';
     $('#fields').disabled = cancelled;
     $$('.chip').forEach((b) => { b.disabled = cancelled; });
+    F.period_end.disabled = cancelled || !isISODate(F.period_start.value);
     $('#btn-save').hidden = cancelled;
     $('#btn-save').textContent = c ? 'Módosítások mentése' : 'Mentés és azonosító kiosztása';
     $('#btn-cancel-order').hidden = !c || cancelled;
@@ -606,7 +905,7 @@
           F.surface.value = s;
           F.surface.removeAttribute('aria-invalid');
           $('#form-error').textContent = '';
-          renderChips(); renderPreview(); renderDownloads();
+          onFormChange();
         },
       })));
     }
@@ -647,8 +946,8 @@
     const codeNode = draft ? el('span', { class: 'ph' }, el('b', { text: code || 'CINE…' })) : el('b', { text: code });
 
     const rows = [
-      ['Felület/típus:', val(o.surface, PLACEHOLDERS.surface)],
-      ['Kampány neve:', val(o.campaign_name, PLACEHOLDERS.campaign_name)],
+      ['Felület/típus:', val(surfaceLabel(o), PLACEHOLDERS.surface)],
+      ['Kampány neve:', val(campaignLabel(o), PLACEHOLDERS.campaign_name)],
       ['Kampány specifikáció:', o.campaign_spec ? o.campaign_spec : (draft ? el('span', { class: 'ph', text: PLACEHOLDERS.campaign_spec }) : '–')],
       ['Szpot esetén hossz:', o.spot_length_sec ? spotText(o) : (draft ? el('span', { class: 'ph', text: PLACEHOLDERS.spot }) : '–')],
       ['Hirdetési időszak:', val(periodText(o), PLACEHOLDERS.period)],
@@ -732,8 +1031,8 @@
     let xml = await zip.file('word/document.xml').async('string');
     const map = {
       ORDER_CODE: o.status === 'cancelled' ? `${o.order_code} – SZTORNÓZVA` : o.order_code,
-      SURFACE: o.surface,
-      CAMPAIGN_NAME: o.campaign_name,
+      SURFACE: surfaceLabel(o),
+      CAMPAIGN_NAME: campaignLabel(o),
       CAMPAIGN_SPEC: o.campaign_spec || '–',
       SPOT: spotText(o),
       PERIOD: periodText(o),
@@ -786,7 +1085,7 @@
     return state.orders.filter((o) => {
       if (st !== 'all' && o.status !== st) return false;
       if (!q) return true;
-      return [o.order_code, o.campaign_name, o.campaign_spec, o.surface, o.created_by, o.updated_by, periodText(o)]
+      return [o.order_code, o.partner, campaignLabel(o), o.campaign_spec, surfaceLabel(o), o.price_text, periodText(o)]
         .some((v) => v && String(v).toLowerCase().includes(q));
     });
   }
@@ -800,11 +1099,12 @@
       onclick: () => openOrder(o),
     },
       el('td', { class: 'code', text: o.order_code }),
+      el('td', { text: o.partner || '' }),
       el('td', { text: o.campaign_name }),
-      el('td', { text: o.surface }),
+      el('td', { text: surfaceLabel(o) }),
       el('td', { class: 'nowrap', text: periodText(o) }),
+      el('td', { class: 'price-cell', text: o.fixed_price != null ? `${fmtInt(o.fixed_price)} Ft` : (surfaceKind(o.surface) === 'onscreen' ? 'keretszerződés' : ''), title: o.price_text }),
       el('td', { class: 'nowrap', text: fmtDate(o.order_date) }),
-      el('td', { text: o.created_by || '' }),
       el('td', null, el('span', {
         class: 'status ' + (o.status === 'cancelled' ? 'status-cancelled' : 'status-active'),
         text: o.status === 'cancelled' ? 'Sztornó' : 'Aktív',
@@ -844,16 +1144,19 @@
     const cols = [
       ['Azonosító', (o) => o.order_code],
       ['Állapot', (o) => (o.status === 'cancelled' ? 'Sztornó' : 'Aktív')],
+      ['Partner', (o) => o.partner || ''],
       ['Felület/típus', (o) => o.surface],
+      ['Display-típus', (o) => (o.display_types || []).join(', ')],
       ['Kampány neve', (o) => o.campaign_name],
+      ['Kampány neve a lapon', (o) => campaignLabel(o)],
       ['Kampány specifikáció', (o) => o.campaign_spec],
       ['Szpot hossz (mp)', (o) => o.spot_length_sec ?? ''],
       ['Időszak kezdete', (o) => fmtDate(o.period_start)],
       ['Időszak vége', (o) => fmtDate(o.period_end)],
       ['Hetek', (o) => o.period_weeks ?? ''],
+      ['Fix ár (nettó Ft)', (o) => o.fixed_price ?? ''],
       ['Nettónettó ár', (o) => o.price_text],
       ['Dátum', (o) => fmtDate(o.order_date)],
-      ['Kitöltő', (o) => o.created_by || ''],
       ['Mentve', (o) => fmtDateTime(o.created_at)],
       ['Utolsó módosítás', (o) => fmtDateTime(o.updated_at)],
       ['Sztornó indoka', (o) => o.cancel_reason || ''],

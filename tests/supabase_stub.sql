@@ -35,3 +35,16 @@ CREATE OR REPLACE FUNCTION public.app_gate_version(p_app text)
 AS $function$
   select case when pw_hash is null then 0 else version end from public.app_gates where app = p_app
 $function$;
+-- Az Etelka két táblájának minimális mása (a cm_info az Onscreen díjat, a migráció az induló partnerlistát olvassa belőlük).
+create table public.et_terms (id uuid primary key default gen_random_uuid(), year integer not null, key text not null,
+ value numeric, source text, note text, updated_at timestamptz not null default now());
+insert into public.et_terms (year, key, value, source, note) values
+ (2026, 'rate', 0.2, 'Keretszerződés 3. sz. melléklet 2. pont', '0,2 Ft / kontaktus / mp (6 Ft / 30 mp)'),
+ (2026, 'mg_h1', 9660000, 'Keretszerződés 5.3.', 'I. félév minimum ellenérték, nettó'),
+ (2027, 'rate', 0.2, 'Keretszerződés 4. sz. melléklet 4. pont', 'A 3. sz. melléklet díjai 2027-ben változatlanok');
+create table public.et_partners (id uuid primary key default gen_random_uuid(), name text not null, roles text[] not null default '{}');
+insert into public.et_partners (name, roles) values ('ONE', '{hirdeto}'), ('ERSTE', '{hirdeto}'), ('K&H', '{hirdeto}'),
+ ('Mapei', '{rendezveny}'), ('one', '{hirdeto}');
+alter table public.et_terms enable row level security;
+alter table public.et_partners enable row level security;
+revoke all on public.et_terms, public.et_partners from anon, authenticated;

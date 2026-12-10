@@ -12,6 +12,8 @@ SIG = {
   'cm_create': ['p_password', ('p_data', 'jsonb')],
   'cm_update': ['p_password', ('p_order_no', 'int'), ('p_data', 'jsonb')],
   'cm_set_cancelled': ['p_password', ('p_order_no', 'int'), ('p_cancelled', 'boolean'), 'p_reason', 'p_user_name'],
+  'cm_set_prices': ['p_password', ('p_items', 'jsonb')],
+  'cm_partner_delete': ['p_password', 'p_name'],
 }
 class H(BaseHTTPRequestHandler):
     def log_message(self, *a): pass

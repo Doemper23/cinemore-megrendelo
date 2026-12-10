@@ -67,15 +67,27 @@
 
         <fieldset class="fields" id="fields">
           <div class="field">
+            <label for="f-partner">Partner (hirdető) <span class="req">*</span></label>
+            <input id="f-partner" name="partner" list="partner-list" maxlength="120" required placeholder="Válassz a listából, vagy írd be az új partnert">
+            <datalist id="partner-list"></datalist>
+            <p class="hint"><span id="partner-hint"></span> <button type="button" class="link-btn" id="btn-partners">Partnerlista</button></p>
+          </div>
+
+          <div class="field">
             <label for="f-surface">Felület/típus <span class="req">*</span></label>
             <div class="chips" id="surface-chips"></div>
             <input id="f-surface" name="surface" list="surface-list" maxlength="120" required placeholder="Onscreen / Autókihelyezés / Display / egyéb">
             <datalist id="surface-list"></datalist>
+            <div class="display-types" id="display-types" role="group" aria-labelledby="display-types-label" hidden>
+              <span class="sub-label" id="display-types-label">Display típusa <span class="req">*</span> <span class="muted">– legalább egyet jelölj be</span></span>
+              <div class="check-row" id="display-type-boxes"></div>
+            </div>
           </div>
 
           <div class="field">
             <label for="f-campaign">Kampány neve <span class="req">*</span></label>
-            <input id="f-campaign" name="campaign_name" maxlength="200" required placeholder="pl. ERSTE zsebpénz / ONE tavasz">
+            <input id="f-campaign" name="campaign_name" maxlength="200" required placeholder="pl. zsebpénz / tavasz">
+            <p class="hint" id="campaign-hint">A lapra a partner nevével együtt kerül (pl. „ERSTE zsebpénz”).</p>
           </div>
 
           <div class="field">
@@ -84,37 +96,45 @@
           </div>
 
           <div class="field field-short">
-            <label for="f-spot">Szpot esetén hossz</label>
+            <label for="f-spot">Szpot esetén hossz <span class="req" id="spot-req" hidden>*</span></label>
             <div class="input-suffix">
               <input id="f-spot" name="spot_length_sec" type="number" min="1" max="600" step="1" inputmode="numeric" placeholder="pl. 30">
               <span>mp</span>
             </div>
-            <p class="hint">Csak szpotnál. Üresen hagyva „–” kerül a lapra.</p>
+            <p class="hint" id="spot-hint">Csak szpotnál. Üresen hagyva „–” kerül a lapra.</p>
           </div>
 
           <div class="field">
             <span class="label">Hirdetési időszak <span class="req">*</span></span>
             <div class="period">
-              <label class="sub"><span>Kezdete</span><input id="f-start" name="period_start" type="date" required></label>
-              <label class="sub"><span>Vége</span><input id="f-end" name="period_end" type="date" required></label>
-              <label class="sub sub-weeks"><span>Hét</span><input id="f-weeks" name="period_weeks" type="number" min="1" max="104" step="1" inputmode="numeric"></label>
+              <label class="sub"><span>Kezdete (csütörtök)</span><select id="f-start" name="period_start" required></select></label>
+              <label class="sub"><span>Vége (szerda)</span><select id="f-end" name="period_end" required></select></label>
+              <div class="sub sub-weeks"><span>Hét</span><output id="f-weeks" class="weeks-out" aria-live="polite">–</output></div>
             </div>
-            <p class="hint" id="period-hint">A hetek számát a dátumokból számolom (felfelé kerekítve); felülírható.</p>
+            <p class="hint" id="period-hint">A kampány csütörtökön indul és szerdán ér véget; a hetek számát automatikusan számolom.</p>
+          </div>
+
+          <div class="field" id="fixed-field" hidden>
+            <label for="f-fixed">Fix ár (nettó Ft) <span class="req">*</span></label>
+            <div class="fixed-row">
+              <div class="input-suffix">
+                <input id="f-fixed" name="fixed_price" type="number" min="0" step="1" inputmode="numeric" placeholder="pl. 600000">
+                <span>Ft</span>
+              </div>
+              <button type="button" class="btn btn-sm" id="btn-prices">Fix árak…</button>
+            </div>
+            <p class="hint" id="fixed-hint"></p>
           </div>
 
           <div class="field">
-            <label for="f-price">Nettónettó ár <span class="req">*</span></label>
-            <input id="f-price" name="price_text" maxlength="200" required>
+            <label for="f-price">Nettónettó ár <span class="req">*</span> <span class="muted">(a lapra kerülő szöveg)</span></label>
+            <textarea id="f-price" name="price_text" maxlength="400" rows="2" required></textarea>
+            <p class="hint" id="price-hint"></p>
           </div>
 
           <div class="field field-short">
             <label for="f-date">Dátum <span class="req">*</span></label>
             <input id="f-date" name="order_date" type="date" required>
-          </div>
-
-          <div class="field field-internal">
-            <label for="f-user">Kitöltő neve <span class="muted">(belső nyilvántartás, a lapra nem kerül)</span></label>
-            <input id="f-user" maxlength="80" placeholder="pl. Kovács Anna" autocomplete="name">
           </div>
         </fieldset>
 
@@ -146,7 +166,7 @@
     <main id="view-list" class="view view-list" hidden>
       <div class="panel list-panel">
         <div class="list-toolbar">
-          <input type="search" id="list-search" placeholder="Keresés: azonosító, kampány, felület, kitöltő…" aria-label="Keresés">
+          <input type="search" id="list-search" placeholder="Keresés: azonosító, partner, kampány, felület…" aria-label="Keresés">
           <select id="list-status" aria-label="Állapot szűrő">
             <option value="all">Minden állapot</option>
             <option value="active">Aktív</option>
@@ -161,8 +181,8 @@
           <table class="orders">
             <thead>
               <tr>
-                <th>Azonosító</th><th>Kampány neve</th><th>Felület/típus</th><th>Hirdetési időszak</th>
-                <th>Dátum</th><th>Kitöltő</th><th>Állapot</th><th class="col-actions"><span class="sr-only">Műveletek</span></th>
+                <th>Azonosító</th><th>Partner</th><th>Kampány neve</th><th>Felület/típus</th><th>Hirdetési időszak</th>
+                <th>Ár</th><th>Dátum</th><th>Állapot</th><th class="col-actions"><span class="sr-only">Műveletek</span></th>
               </tr>
             </thead>
             <tbody id="orders-body"></tbody>
@@ -195,6 +215,32 @@
       <div class="dialog-actions">
         <button value="cancel" class="btn">Mégse</button>
         <button value="ok" class="btn btn-danger">Sztornó</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Fix árak -->
+  <dialog id="prices-dialog" class="dialog dialog-wide">
+    <form method="dialog" id="prices-form">
+      <h2>Fix árak (nettó Ft)</h2>
+      <p>Display és Autókihelyezés esetén ezekből számolódik a fix ár. A keretszerződés fix árait az Etelka adatai között nem találtam meg, ezért itt kell megadni őket. Elég egyszer kitölteni, minden lapon felülírhatók.</p>
+      <div class="price-grid" id="price-grid"></div>
+      <p class="form-error" id="prices-err" role="alert"></p>
+      <div class="dialog-actions">
+        <button value="cancel" class="btn" formnovalidate>Mégse</button>
+        <button value="ok" class="btn btn-primary" id="prices-save">Mentés</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Partnerlista -->
+  <dialog id="partners-dialog" class="dialog dialog-wide">
+    <form method="dialog">
+      <h2>Partnerlista</h2>
+      <p>Mentéskor az új partner automatikusan bekerül. Innen csak a legördülő listából törölhető (pl. elírás miatt); a mentett lapokon a név megmarad.</p>
+      <ul class="partner-list" id="partner-manage"></ul>
+      <div class="dialog-actions">
+        <button value="close" class="btn">Bezárás</button>
       </div>
     </form>
   </dialog>
