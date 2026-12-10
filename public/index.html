@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="hu">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CINEMORE megrendelőlap</title>
+  <meta name="robots" content="noindex, nofollow">
+  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+  <script src="config.js"></script>
+  <script src="vendor/jszip.min.js" defer></script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <!-- Betöltés / belépés -->
+  <div id="boot" class="boot">
+    <div class="boot-card">
+      <img src="assets/cinemore-logo.png" alt="CINEMORE by AD MAX" class="boot-logo">
+      <p id="boot-msg" class="boot-msg">Betöltés…</p>
+      <form id="login-form" class="login-form" hidden>
+        <label for="login-pw">Jelszó</label>
+        <input id="login-pw" type="password" autocomplete="current-password" required>
+        <label class="check"><input id="login-remember" type="checkbox" checked> Jelszó megjegyzése ezen a gépen</label>
+        <p id="login-err" class="form-error" role="alert"></p>
+        <button type="submit" class="btn btn-primary">Belépés</button>
+      </form>
+    </div>
+  </div>
+
+  <div id="app" class="app" hidden>
+    <header class="topbar">
+      <div class="brand">
+        <img src="assets/cinemore-logo.png" alt="CINEMORE by AD MAX">
+        <span class="brand-title">Megrendelőlap</span>
+      </div>
+      <nav class="tabs" role="tablist">
+        <button type="button" class="tab is-active" data-view="form" role="tab" id="tab-form">Új megrendelés</button>
+        <button type="button" class="tab" data-view="list" role="tab" id="tab-list">Mentett megrendelések <span class="badge" id="count-badge">0</span></button>
+      </nav>
+      <div class="topbar-right">
+        <button type="button" class="btn btn-ghost btn-sm" id="btn-logout" hidden>Kilépés</button>
+      </div>
+    </header>
+
+    <!-- ŰRLAP -->
+    <main id="view-form" class="view view-form">
+      <form id="order-form" class="panel form-panel" novalidate autocomplete="off">
+        <div class="id-box" id="id-box">
+          <div>
+            <div class="id-label" id="id-label">Megrendelés azonosító</div>
+            <div class="id-code" id="id-code">—</div>
+          </div>
+          <div class="id-note" id="id-note">A végleges azonosító mentéskor születik.</div>
+        </div>
+
+        <div class="notice" id="cancel-banner" hidden></div>
+
+        <div class="notice notice-setup" id="setup-box" hidden>
+          <strong>Még nincs mentett megrendelés.</strong>
+          <span>Az első azonosító <b id="setup-first">CINE001</b> lesz. Ha korábban már adtál ki kézzel azonosítót, add meg az utolsót, és onnan folytatódik a számozás. Ez csak az első mentés előtt állítható.</span>
+          <div class="setup-row">
+            <span class="prefix">CINE</span>
+            <input type="number" id="setup-last" min="0" max="99999" step="1" placeholder="pl. 14" inputmode="numeric" aria-label="Utolsó kiadott sorszám">
+            <button type="button" class="btn btn-sm" id="btn-setup">Beállítás</button>
+          </div>
+        </div>
+
+        <fieldset class="fields" id="fields">
+          <div class="field">
+            <label for="f-surface">Felület/típus <span class="req">*</span></label>
+            <div class="chips" id="surface-chips"></div>
+            <input id="f-surface" name="surface" list="surface-list" maxlength="120" required placeholder="Onscreen / Autókihelyezés / Display / egyéb">
+            <datalist id="surface-list"></datalist>
+          </div>
+
+          <div class="field">
+            <label for="f-campaign">Kampány neve <span class="req">*</span></label>
+            <input id="f-campaign" name="campaign_name" maxlength="200" required placeholder="pl. ERSTE zsebpénz / ONE tavasz">
+          </div>
+
+          <div class="field">
+            <label for="f-spec">Kampány specifikáció</label>
+            <input id="f-spec" name="campaign_spec" maxlength="300" placeholder="pl. Mindenhol, kivéve KIDS / csak 18-as">
+          </div>
+
+          <div class="field field-short">
+            <label for="f-spot">Szpot esetén hossz</label>
+            <div class="input-suffix">
+              <input id="f-spot" name="spot_length_sec" type="number" min="1" max="600" step="1" inputmode="numeric" placeholder="pl. 30">
+              <span>mp</span>
+            </div>
+            <p class="hint">Csak szpotnál. Üresen hagyva „–” kerül a lapra.</p>
+          </div>
+
+          <div class="field">
+            <span class="label">Hirdetési időszak <span class="req">*</span></span>
+            <div class="period">
+              <label class="sub"><span>Kezdete</span><input id="f-start" name="period_start" type="date" required></label>
+              <label class="sub"><span>Vége</span><input id="f-end" name="period_end" type="date" required></label>
+              <label class="sub sub-weeks"><span>Hét</span><input id="f-weeks" name="period_weeks" type="number" min="1" max="104" step="1" inputmode="numeric"></label>
+            </div>
+            <p class="hint" id="period-hint">A hetek számát a dátumokból számolom (felfelé kerekítve); felülírható.</p>
+          </div>
+
+          <div class="field">
+            <label for="f-price">Nettónettó ár <span class="req">*</span></label>
+            <input id="f-price" name="price_text" maxlength="200" required>
+          </div>
+
+          <div class="field field-short">
+            <label for="f-date">Dátum <span class="req">*</span></label>
+            <input id="f-date" name="order_date" type="date" required>
+          </div>
+
+          <div class="field field-internal">
+            <label for="f-user">Kitöltő neve <span class="muted">(belső nyilvántartás, a lapra nem kerül)</span></label>
+            <input id="f-user" maxlength="80" placeholder="pl. Kovács Anna" autocomplete="name">
+          </div>
+        </fieldset>
+
+        <p class="form-error" id="form-error" role="alert"></p>
+
+        <div class="form-actions" id="form-actions">
+          <button type="submit" class="btn btn-primary" id="btn-save">Mentés és azonosító kiosztása</button>
+          <button type="button" class="btn" id="btn-new">Új, üres lap</button>
+          <span class="spacer"></span>
+          <button type="button" class="btn btn-danger-ghost" id="btn-cancel-order" hidden>Sztornó</button>
+          <button type="button" class="btn" id="btn-restore-order" hidden>Visszaállítás</button>
+        </div>
+      </form>
+
+      <aside class="preview-panel">
+        <div class="preview-toolbar">
+          <span class="preview-title">Előnézet</span>
+          <span class="preview-hint" id="dl-hint">Letöltés mentés után</span>
+          <button type="button" class="btn btn-sm" id="btn-docx" disabled>Word (.docx)</button>
+          <button type="button" class="btn btn-sm" id="btn-print" disabled>Nyomtatás / PDF</button>
+        </div>
+        <div class="preview-scroller" id="preview-scroller">
+          <div class="sheet-scale" id="sheet-scale"></div>
+        </div>
+      </aside>
+    </main>
+
+    <!-- LISTA -->
+    <main id="view-list" class="view view-list" hidden>
+      <div class="panel list-panel">
+        <div class="list-toolbar">
+          <input type="search" id="list-search" placeholder="Keresés: azonosító, kampány, felület, kitöltő…" aria-label="Keresés">
+          <select id="list-status" aria-label="Állapot szűrő">
+            <option value="all">Minden állapot</option>
+            <option value="active">Aktív</option>
+            <option value="cancelled">Sztornózott</option>
+          </select>
+          <span class="spacer"></span>
+          <button type="button" class="btn btn-sm" id="btn-refresh">Frissítés</button>
+          <button type="button" class="btn btn-sm" id="btn-csv">Export (CSV)</button>
+        </div>
+        <p class="list-summary" id="list-summary"></p>
+        <div class="table-wrap">
+          <table class="orders">
+            <thead>
+              <tr>
+                <th>Azonosító</th><th>Kampány neve</th><th>Felület/típus</th><th>Hirdetési időszak</th>
+                <th>Dátum</th><th>Kitöltő</th><th>Állapot</th><th class="col-actions"><span class="sr-only">Műveletek</span></th>
+              </tr>
+            </thead>
+            <tbody id="orders-body"></tbody>
+          </table>
+          <p class="empty" id="list-empty" hidden>Nincs a szűrésnek megfelelő megrendelés.</p>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <!-- Mentés megerősítése -->
+  <dialog id="confirm-dialog" class="dialog">
+    <form method="dialog">
+      <h2 id="confirm-title">Mentés</h2>
+      <p id="confirm-text"></p>
+      <div class="dialog-actions">
+        <button value="cancel" class="btn">Mégse</button>
+        <button value="ok" class="btn btn-primary" id="confirm-ok">Mentés</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Sztornó -->
+  <dialog id="cancel-dialog" class="dialog">
+    <form method="dialog">
+      <h2>Megrendelés sztornózása</h2>
+      <p>A <b id="cancel-code"></b> azonosító megmarad (nem kerül újra kiosztásra), a lap „SZTORNÓ” jelölést kap.</p>
+      <label for="cancel-reason">Indoklás (nem kötelező)</label>
+      <input id="cancel-reason" maxlength="300" placeholder="pl. Az ügyfél visszamondta">
+      <div class="dialog-actions">
+        <button value="cancel" class="btn">Mégse</button>
+        <button value="ok" class="btn btn-danger">Sztornó</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="toasts" class="toasts" aria-live="polite"></div>
+  <div id="print-root" class="print-root" aria-hidden="true"></div>
+</body>
+</html>
