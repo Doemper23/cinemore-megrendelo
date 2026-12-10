@@ -2,7 +2,7 @@
 
 Webes kitöltő a `CINE001` formátumú CINEMORE megrendelőlaphoz (Médiaértékesítő: CINEXT Kft., Megrendelő: AD MAX Hungary Kft.).
 
-Elérés: https://cinemore.domapp.link
+Elérés: https://cinemore-megrendelo.netlify.app (tervezett saját domain: https://cinemore.domapp.link)
 
 ## Mit tud
 
@@ -51,4 +51,6 @@ Az app a domapp.link közös jelszókapuját használja (`app_gates` tábla, `ap
 
 ### Telepítés
 
-Netlify-site: `cinemore-megrendelo`. A `public/` mappát kell kitenni, build lépés nincs. DNS: `cinemore.domapp.link` CNAME a `cinemore-megrendelo.netlify.app` címre (Cloudflare, proxy nélkül).
+Netlify-site: `cinemore-megrendelo` (https://cinemore-megrendelo.netlify.app). A `public/` mappát kell kitenni, build lépés nincs. A HTTP-fejlécek (CSP stb.) a `public/_headers` fájlban vannak.
+
+Tervezett saját domain: `cinemore.domapp.link`. Ehhez a Cloudflare-ben egy CNAME rekord kell a `cinemore-megrendelo.netlify.app` címre (proxy nélkül, mint a premiernaplónál), a Netlify-site-on pedig be kell állítani a domaint.

@@ -1,33 +1,4 @@
+# Statikus oldal, build lépés nélkül. A HTTP-fejlécek a public/_headers fájlban vannak.
 [build]
   publish = "public"
   command = ""
-
-[[headers]]
-  for = "/*"
-  [headers.values]
-    X-Content-Type-Options = "nosniff"
-    X-Frame-Options = "DENY"
-    Referrer-Policy = "no-referrer"
-    X-Robots-Tag = "noindex, nofollow"
-    Permissions-Policy = "camera=(), microphone=(), geolocation=()"
-    Content-Security-Policy = "default-src 'self'; connect-src 'self' https://yykrimvaagjqqovkdjfo.supabase.co; img-src 'self' data: blob:; style-src 'self'; script-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
-
-[[headers]]
-  for = "/*.html"
-  [headers.values]
-    Cache-Control = "no-cache"
-
-[[headers]]
-  for = "/*.js"
-  [headers.values]
-    Cache-Control = "no-cache"
-
-[[headers]]
-  for = "/*.css"
-  [headers.values]
-    Cache-Control = "no-cache"
-
-[[headers]]
-  for = "/assets/*.docx"
-  [headers.values]
-    Cache-Control = "no-cache"
