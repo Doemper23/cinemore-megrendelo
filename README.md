@@ -2,7 +2,7 @@
 
 Webes kitöltő a `CINE001` formátumú CINEMORE megrendelőlaphoz (Médiaértékesítő: CINEXT Kft., Megrendelő: AD MAX Hungary Kft.).
 
-Elérés: https://cinemore-megrendelo.netlify.app (tervezett saját domain: https://cinemore.domapp.link)
+Elérés: https://cinemore.domapp.link (Netlify: https://cinemore-megrendelo.netlify.app)
 
 ## Mit tud
 
@@ -53,4 +53,6 @@ Az app a domapp.link közös jelszókapuját használja (`app_gates` tábla, `ap
 
 Netlify-site: `cinemore-megrendelo` (https://cinemore-megrendelo.netlify.app). A `public/` mappát kell kitenni, build lépés nincs. A HTTP-fejlécek (CSP stb.) a `public/_headers` fájlban vannak.
 
-Tervezett saját domain: `cinemore.domapp.link`. Ehhez a Cloudflare-ben egy CNAME rekord kell a `cinemore-megrendelo.netlify.app` címre (proxy nélkül, mint a premiernaplónál), a Netlify-site-on pedig be kell állítani a domaint.
+Saját domain: `cinemore.domapp.link`. Cloudflare-ben CNAME a `cinemore-megrendelo.netlify.app` címre (proxy nélkül, mint a premiernaplónál). A Netlify-site egyedi domainje ez, Let's Encrypt tanúsítvánnyal és HTTPS-kényszerítéssel.
+
+A Netlify „team login” látogatói védelme az új site-on alapból be van kapcsolva (fiókszintű alapbeállítás). Amíg be van kapcsolva, csak Netlify-fiókkal lehet megnyitni az oldalt. A premiernaplóhoz hasonlóan ki kell kapcsolni; a védelmet az app saját jelszava adja.
